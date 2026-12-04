@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Gazebo Ackermann aracı için görüntü tabanlı yol takibi."""
+import math
 import time
 
 import rclpy
 from geometry_msgs.msg import PolygonStamped, Twist
+from nav_msgs.msg import Odometry
+from std_msgs.msg import Float32, String
 from rclpy.signals import SignalHandlerOptions
 
 
@@ -11,11 +14,20 @@ def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node('kamera_surusu')
     pub = node.create_publisher(Twist, '/model/robotaksi/cmd_vel', 1)
-    command = Twist()
+    stop_enabled = node.declare_parameter('durus_cizgisinde_dur', False).value
+    status = node.create_publisher(String, '/robotaksi/surus/durum', 1)
+    curvature = 0.0
+    traveled = 0.0
+    previous_pose = None
+    last_odom = 0.0
+    stop_at = None
+    candidate = None
+    confirmations = 0
+    parked = False
     last_valid = 0.0
 
     def follow(msg):
-        nonlocal command, last_valid
+        nonlocal curvature, last_valid
         points = [p for p in msg.polygon.points if 1.5 < p.x < 8.5]
         if len(points) < 2:
             return
@@ -23,13 +35,58 @@ def main():
         # Pure Pursuit uses the rear axle, 0.957 m behind the model origin.
         dx = target.x + 0.957138
         curvature = 2 * target.y / (dx*dx + target.y*target.y)
-        command = Twist()
-        command.linear.x = 0.55
-        command.angular.z = command.linear.x * curvature
         last_valid = time.monotonic()
 
+    def odometry(msg):
+        nonlocal traveled, previous_pose, last_odom
+        p = msg.pose.pose.position
+        if previous_pose is not None:
+            traveled += math.hypot(p.x-previous_pose.x, p.y-previous_pose.y)
+        previous_pose = p
+        last_odom = time.monotonic()
+
+    def observe_stop(msg):
+        nonlocal stop_at, candidate, confirmations
+        if parked or time.monotonic()-last_odom > 0.45:
+            return
+        distance = msg.data
+        if not 1.7 <= distance <= 6.0:
+            confirmations = 0
+            return
+        # Leave 20 cm before the paint, measured from the leading bumper.
+        target = traveled + distance - 0.855 - 0.20
+        if candidate is None or abs(target-candidate) > 0.25:
+            confirmations = 0
+        confirmations += 1
+        candidate = target
+        if confirmations >= 3 and (stop_at is None or abs(target-stop_at) < 0.30):
+            stop_at = target
+
+    def drive():
+        nonlocal parked
+        now = time.monotonic()
+        command = Twist()
+        mode = 'SERIT_TAKIP'
+        speed = 0.55
+        if stop_at is not None:
+            remaining = stop_at-traveled
+            speed = min(speed, max(0.0, remaining))
+            parked = parked or remaining < 0.025
+            mode = 'DURUSA_YAKLAS'
+        if parked:
+            mode, speed = 'DURDU', 0.0
+        elif now-last_valid >= 0.45 or (stop_enabled and now-last_odom >= 0.45):
+            mode, speed = 'VERI_BEKLIYOR', 0.0
+        command.linear.x = speed
+        command.angular.z = speed * curvature
+        pub.publish(command)
+        status.publish(String(data=mode))
+
+    if stop_enabled:
+        node.create_subscription(Odometry, '/model/robotaksi/odometry', odometry, 5)
+        node.create_subscription(Float32, '/robotaksi/durus_cizgisi/mesafe', observe_stop, 1)
     node.create_subscription(PolygonStamped, '/robotaksi/serit/merkez', follow, 1)
-    node.create_timer(0.05, lambda: pub.publish(command if time.monotonic()-last_valid < 0.45 else Twist()))
+    node.create_timer(0.05, drive)
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

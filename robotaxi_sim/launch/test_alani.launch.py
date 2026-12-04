@@ -15,6 +15,7 @@ def generate_launch_description():
         Node(package='ros_gz_bridge', executable='parameter_bridge', arguments=[
             '/robotaksi/on_kamera@sensor_msgs/msg/Image[ignition.msgs.Image',
             '/model/robotaksi/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
+            '/model/robotaksi/odometry@nav_msgs/msg/Odometry[ignition.msgs.Odometry',
             '/robotaksi/ground_truth@nav_msgs/msg/Odometry[ignition.msgs.Odometry',
             '/world/test_alani/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock',
         ], remappings=[('/world/test_alani/clock', '/clock')]),

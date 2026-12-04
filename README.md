@@ -106,3 +106,21 @@ python3 robotaxi_sim/test/kamera_viraj.py --radius 6 --turn left
 | Sağ, 8 m | Tamamlandı | 23,6 cm |
 
 Her satır bir Fortress koşusudur. Kamera sürüşü 0,55 m/s ile aynı ayarlarda çalıştı. Ölçüm gözlemcisi Gazebo konumunu kullandı. Parkurun boya aralığı 3,76 m olarak korundu.
+
+### Kamerayla duruş çizgisine yaklaşma
+
+Güncel paketleri derleyip standart dünyayı başlatın. Başlangıçta duran araç için ayrı terminalde aşağıdaki komutu çalıştırın.
+
+```bash
+ros2 run robotaxi_sim kamera_surusu --ros-args -p durus_cizgisinde_dur:=true
+```
+
+Algılayıcı görüntüde yol boyunca uzanan 21 örnekleme hattında enine parlak bant arar. En az 16 hatta tutarlı bir yakın kenar bulursa araç merkezinden ileri mesafeyi `/robotaksi/durus_cizgisi/mesafe` üzerinden metre olarak yayımlar. Görüş yoksa değer pozitif sonsuzdur. Ardışık üç uyumlu ölçümden sonra kontrolcü yaklaşmaya geçer. Çizgi kameranın altından çıkınca kalan yolu Ackermann tekerlek odometrisiyle takip eder. Hedef boşluk 20 cm'dir. Durum `/robotaksi/surus/durum` üzerinden izlenebilir.
+
+| Fortress deneyi | Gözlenen sonuç |
+|---|---|
+| Standart parkur, başlangıçtan sürüş | Sol virajı geçip durdu. Tampon ile çizginin yakın kenarı arasında yaklaşık 19 cm kaldı. |
+| Çizgi çıkış düzlüğünde 4 m erkene taşındı, araç çıkış düzlüğünden başlatıldı | Yeni çizginin yaklaşık 17 cm önünde durdu. |
+| Çizgi kaldırıldı, araç çıkış düzlüğünden başlatıldı | Önceki çizgi konumunu 0,55 m/s ile geçti. Duruşa yaklaşma kararı oluşmadı. |
+
+Bu koşularda kontrolcü Gazebo'nun gerçek konumuna abone olmadı. Gerçek konumu ayrı gözlemci sonucun ölçülmesinde kullandı. Duruş mesafeleri boylamasına tampon izdüşümü yaklaşımıyla verilmiştir.

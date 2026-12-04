@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import rclpy
 from cv_bridge import CvBridge
+from durus_algisi import StopLineDetector
 from geometry_msgs.msg import Point32, PolygonStamped
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -56,6 +57,8 @@ class LaneDetector(Node):
     def __init__(self):
         super().__init__('serit_algila')
         self.bridge = CvBridge()
+        self.stop_detector = None
+        self.stop_distance = self.create_publisher(Float32, '/robotaksi/durus_cizgisi/mesafe', 1)
         self.half_width = self.declare_parameter("paint_spacing_m", 3.76).value / 2
         self.mode = self.create_publisher(String, "/robotaksi/serit/kaynak", 1)
         self.preview = self.create_publisher(Image, '/robotaksi/serit/goruntu', 1)
@@ -70,6 +73,9 @@ class LaneDetector(Node):
         path.header.stamp = msg.header.stamp
         path.header.frame_id = 'robotaksi/base_footprint'
         h, w = gray.shape
+        if self.stop_detector is None:
+            self.stop_detector = StopLineDetector(w, h)
+        self.stop_distance.publish(Float32(data=self.stop_detector.distance(gray)))
         focal = w / (2 * math.tan(1.65 / 2))
         pitch, height = 0.24, 1.10
         rows = []
