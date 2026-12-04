@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Detect the two painted edges in the calibrated front camera image."""
+import math
+
+import cv2
+import numpy as np
+import rclpy
+from cv_bridge import CvBridge
+from geometry_msgs.msg import Point32, PolygonStamped
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+from std_msgs.msg import Float32
+
+
+class LaneDetector(Node):
+    def __init__(self):
+        super().__init__('serit_algila')
+        self.bridge = CvBridge()
+        self.preview = self.create_publisher(Image, '/robotaksi/serit/goruntu', 1)
+        self.center = self.create_publisher(PolygonStamped, '/robotaksi/serit/merkez', 1)
+        self.quality = self.create_publisher(Float32, '/robotaksi/serit/kapsama', 1)
+        self.create_subscription(Image, '/robotaksi/on_kamera', self.process, qos_profile_sensor_data)
+
+    def process(self, msg):
+        frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8').copy()
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        path = PolygonStamped()
+        path.header.stamp = msg.header.stamp
+        path.header.frame_id = 'robotaksi/base_footprint'
+        h, w = gray.shape
+        focal = w / (2 * math.tan(1.65 / 2))
+        pitch, height = 0.24, 1.10
+        for x in np.linspace(2.6, 8.0, 28):
+            # Flat-ground projection from model coordinates into the camera.
+            ahead = x - 0.798573
+            depth = ahead * math.cos(pitch) + height * math.sin(pitch)
+            row = round((h-1)/2 + focal*(height*math.cos(pitch)-ahead*math.sin(pitch))/depth)
+            if not 0 <= row < h:
+                continue
+            # Local contrast picks thin bright paint even beside the pale terrain.
+            line = gray[row].astype(np.int16)
+            step = max(3, round(focal * 0.15 / depth))
+            # Search for the transition from dark asphalt into bright paint.
+            delta = line[step:] - line[:-step]
+            left = np.flatnonzero(delta < -45)
+            right = np.flatnonzero(delta > 45) + step
+            mid = (w-1)/2
+            left = left[left < mid]
+            right = right[right > mid]
+            if not left.size or not right.size:
+                continue
+            u, v = int(left[-1]), int(right[0])
+            width = (v-u)*depth/focal
+            if not 3.25 <= width <= 5.0:
+                continue
+            middle = (u+v)/2
+            path.polygon.points.append(Point32(x=float(x), y=(mid-middle)*depth/focal))
+            for col, color in [(u,(0,200,255)), (v,(255,150,0)), (round(middle),(60,255,70))]:
+                cv2.circle(frame, (col,row), 3, color, -1)
+        self.center.publish(path)
+        self.quality.publish(Float32(data=len(path.polygon.points)/28))
+        preview = self.bridge.cv2_to_imgmsg(frame, 'bgr8')
+        preview.header = msg.header
+        self.preview.publish(preview)
+
+
+def main():
+    rclpy.init()
+    node = LaneDetector()
+    try:
+        rclpy.spin(node)
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

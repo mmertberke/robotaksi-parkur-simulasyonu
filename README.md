@@ -41,3 +41,24 @@ Araç mekaniği ve dünya, Gazebo Sim 6 Ackermann örneğinden uyarlanmıştır.
 ## Doğrulanan ilk koşu
 
 Gazebo Fortress 6.18.0 ve ROS 2 Humble ile grafik arayüzü açıkken kurulu paketten alınan sonuç: 66,62 saniye simülasyon süresi, 1,9 cm en büyük arka aks sapması ve ön tampon ile çizgi arasında 7,0 cm boşluk. Seyir hızı 0,7 m/s idi. Bu sonuç bilinen rota ve simülatör konumuyla yapılan parkur deneyine aittir.
+
+## Ön kamera ve şerit algılama
+
+Dünyayı yukarıdaki launch komutuyla başlattığınızda ön kamera ve şerit algılama düğümü de açılır. İşaretli görüntüyü RViz'de bir Image görünümüne `/robotaksi/serit/goruntu` konusunu seçerek izleyebilirsiniz. Sarı ve mavi noktalar sınırları, yeşil noktalar orta hattı gösterir.
+
+Düğüm 640×360 kamera görüntüsünde düz zemin ve sabit kamera geometrisi varsayımıyla enine kesitler tarar. Her kesitte iki belirgin kenar ve uygun koridor genişliği arar. `/robotaksi/serit/merkez` (PolygonStamped) araç koordinatlarında yakından uzağa sıralı orta noktaları taşır. `/robotaksi/serit/kapsama` 28 kesitten kabul edilenlerin oranıdır. Mevcut sürüş demosu önceki referans rotasını kullanır.
+
+[Düzlük görüntüsü](robotaxi_sim/test/goruntuler/duz.jpg) · [Viraj görüntüsü](robotaxi_sim/test/goruntuler/viraj.jpg)
+
+### Beyaz boya kaldırılınca ne oluyor?
+
+Düz yolda araç önce ortada, sonra yönü korunarak 50 cm sağda ölçüldü. İkinci dünyada yalnızca beyaz yan çizgiler kaldırıldı. Her koşulda 12 kamera karesi kullanıldı. Konum, kabul edilen orta noktaların araç eksenine göre medyanıdır.
+
+| Araç | Boya | Ölçülen merkez | Kabul edilen kesit/kare |
+|---|---|---|---|
+| [Ortada](robotaxi_sim/test/goruntuler/painted_center.jpg) | Var | 0,2 cm sağda | 28/28 |
+| [50 cm sağda](robotaxi_sim/test/goruntuler/painted_right.jpg) | Var | 49,9 cm solda | 27/28 |
+| [Ortada](robotaxi_sim/test/goruntuler/bare_center.jpg) | Yok | Tam ortada | 28/28 |
+| [50 cm sağda](robotaxi_sim/test/goruntuler/bare_right.jpg) | Yok | 49,9 cm solda | 26/28 |
+
+Algılayıcı bu zeminde boya silindiğinde asfalt kenarlarını da kabul ediyor. Bu nedenle merkez çıktısı yol koridoru tahmini olarak yorumlanmalı. Kapsama oranı tek başına boya algılamanın güvenilirliğini ölçmüyor.
