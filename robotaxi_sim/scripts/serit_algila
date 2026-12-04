@@ -10,13 +10,54 @@ from geometry_msgs.msg import Point32, PolygonStamped
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
-from std_msgs.msg import Float32
+from std_msgs.msg import Float32, String
+
+
+def infer_center(rows, half_width):
+    """Fit one continuous paint stripe and offset its local normal inward."""
+    tracks = []
+    for side in (1, -1):
+        track = []
+        for x, offsets in rows:
+            if not offsets:
+                continue
+            if not track:
+                if x > 3.6:
+                    break
+                target = side * half_width
+                margin = 1.1
+            else:
+                dx = x - track[-1][0]
+                if dx > 0.65:
+                    break
+                slope = 0 if len(track) < 2 else (
+                    (track[-1][1]-track[-2][1]) / (track[-1][0]-track[-2][0]))
+                target = track[-1][1] + slope*dx
+                margin = 0.10 + 0.6*dx
+            y = min(offsets, key=lambda offset: abs(offset-target))
+            if abs(y-target) <= margin:
+                track.append((x, y))
+        if len(track) >= 6 and track[-1][0]-track[0][0] >= 1.4:
+            tracks.append((side, track))
+    if len(tracks) != 1:
+        return []
+    side, track = tracks[0]
+    x, y = np.array(track).T
+    a, b, c = np.polyfit(x, y, 2)
+    fitted = a*x*x + b*x + c
+    if np.max(np.abs(fitted-y)) > 0.12:
+        return []
+    slope = 2*a*x + b
+    normal_offset = side * half_width / np.hypot(1, slope)
+    return list(zip(x + slope*normal_offset, fitted-normal_offset))
 
 
 class LaneDetector(Node):
     def __init__(self):
         super().__init__('serit_algila')
         self.bridge = CvBridge()
+        self.half_width = self.declare_parameter("paint_spacing_m", 3.76).value / 2
+        self.mode = self.create_publisher(String, "/robotaksi/serit/kaynak", 1)
         self.preview = self.create_publisher(Image, '/robotaksi/serit/goruntu', 1)
         self.center = self.create_publisher(PolygonStamped, '/robotaksi/serit/merkez', 1)
         self.quality = self.create_publisher(Float32, '/robotaksi/serit/kapsama', 1)
@@ -31,6 +72,7 @@ class LaneDetector(Node):
         h, w = gray.shape
         focal = w / (2 * math.tan(1.65 / 2))
         pitch, height = 0.24, 1.10
+        rows = []
         for x in np.linspace(2.6, 8.0, 28):
             # Flat-ground projection from model coordinates into the camera.
             ahead = x - 0.798573
@@ -38,28 +80,50 @@ class LaneDetector(Node):
             row = round((h-1)/2 + focal*(height*math.cos(pitch)-ahead*math.sin(pitch))/depth)
             if not 0 <= row < h:
                 continue
-            # Local contrast picks thin bright paint even beside the pale terrain.
-            line = gray[row].astype(np.int16)
-            step = max(3, round(focal * 0.15 / depth))
-            # Search for the transition from dark asphalt into bright paint.
-            delta = line[step:] - line[:-step]
-            left = np.flatnonzero(delta < -45)
-            right = np.flatnonzero(delta > 45) + step
+            # A painted stripe must return to darker asphalt on both sides.
+            # Scale admissible stripe width with depth, in ground-plane metres.
+            line = gray[row]
+            bright = (line >= 145).astype(np.int8)
+            changes = np.diff(bright, prepend=0, append=0)
+            starts = np.flatnonzero(changes == 1)
+            ends = np.flatnonzero(changes == -1)
+            candidates = []
+            for start, end in zip(starts, ends):
+                if start == 0 or end == w:
+                    continue
+                if not 0.045 <= (end-start)*depth/focal <= 0.24:
+                    continue
+                sides = max(int(line[start-1]), int(line[end]))
+                if int(line[start:end].max()) - sides >= 45:
+                    candidates.append((start + end - 1) / 2)
             mid = (w-1)/2
-            left = left[left < mid]
-            right = right[right > mid]
-            if not left.size or not right.size:
+            rows.append((x, [(mid-col)*depth/focal for col in candidates]))
+            left = [col for col in candidates if col < mid]
+            right = [col for col in candidates if col > mid]
+            if not left or not right:
                 continue
-            u, v = int(left[-1]), int(right[0])
+            u, v = left[-1], right[0]
             width = (v-u)*depth/focal
             if not 3.25 <= width <= 5.0:
                 continue
             middle = (u+v)/2
             path.polygon.points.append(Point32(x=float(x), y=(mid-middle)*depth/focal))
             for col, color in [(u,(0,200,255)), (v,(255,150,0)), (round(middle),(60,255,70))]:
-                cv2.circle(frame, (col,row), 3, color, -1)
+                cv2.circle(frame, (round(col),row), 3, color, -1)
+        measured_count = len(path.polygon.points)
+        mode = 'cift_cizgi' if measured_count else 'yok'
+        if not measured_count:
+            for x, y in infer_center(rows, self.half_width):
+                path.polygon.points.append(Point32(x=float(x), y=float(y)))
+                ahead = x - 0.798573
+                depth = ahead*math.cos(pitch) + height*math.sin(pitch)
+                col = round((w-1)/2 - focal*y/depth)
+                row = round((h-1)/2 + focal*(height*math.cos(pitch)-ahead*math.sin(pitch))/depth)
+                cv2.circle(frame, (col, row), 3, (220, 80, 230), -1)
+                mode = 'tek_cizgi_tahmini'
+        self.mode.publish(String(data=mode))
         self.center.publish(path)
-        self.quality.publish(Float32(data=len(path.polygon.points)/28))
+        self.quality.publish(Float32(data=measured_count/28))
         preview = self.bridge.cv2_to_imgmsg(frame, 'bgr8')
         preview.header = msg.header
         self.preview.publish(preview)

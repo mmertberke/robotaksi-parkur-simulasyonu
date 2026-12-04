@@ -50,7 +50,7 @@ Düğüm 640×360 kamera görüntüsünde düz zemin ve sabit kamera geometrisi 
 
 [Düzlük görüntüsü](robotaxi_sim/test/goruntuler/duz.jpg) · [Viraj görüntüsü](robotaxi_sim/test/goruntuler/viraj.jpg)
 
-### Beyaz boya kaldırılınca ne oluyor?
+### İlk sürümde beyaz boya kaldırma deneyi
 
 Düz yolda araç önce ortada, sonra yönü korunarak 50 cm sağda ölçüldü. İkinci dünyada yalnızca beyaz yan çizgiler kaldırıldı. Her koşulda 12 kamera karesi kullanıldı. Konum, kabul edilen orta noktaların araç eksenine göre medyanıdır.
 
@@ -62,3 +62,21 @@ Düz yolda araç önce ortada, sonra yönü korunarak 50 cm sağda ölçüldü. 
 | [50 cm sağda](robotaxi_sim/test/goruntuler/bare_right.jpg) | Yok | 49,9 cm solda | 26/28 |
 
 Algılayıcı bu zeminde boya silindiğinde asfalt kenarlarını da kabul ediyor. Bu nedenle merkez çıktısı yol koridoru tahmini olarak yorumlanmalı. Kapsama oranı tek başına boya algılamanın güvenilirliğini ölçmüyor.
+
+### Çift kenar kontrolüyle tekrarlanan deney
+
+Güncel algılayıcı her kamera kesitinde iki yandan daha koyu piksellerle sınırlı parlak bir bant arar. Bant genişliği, kamera izdüşümünden hesaplanan mesafeyle ölçeklenir. İki uygun sınır bulunmazsa merkez listesi boş kalır.
+
+Aynı düz yolda koşul başına 12 karede araç ortadayken boyalı zeminde 28 kesitin 21–22’si kabul edildi, ölçülen medyan merkez 0,45 cm sağdaydı. Araç 50 cm sağdayken 17 kesit kabul edildi ve merkez 49,87 cm solda ölçüldü. Boyasız iki koşulda da 12 karenin tamamında kabul edilen kesit sayısı sıfırdı. [Dört koşulun görüntüleri](robotaxi_sim/test/goruntuler/boya_dogrulama/)
+
+### Virajda tek çizgiden merkez tahmini
+
+İki çizgiden ölçüm alınamayan karelerde algılayıcı tek bir kesintisiz boya izinin eğimini kullanır. Merkez, çizginin yerel normaline doğru boya aralığının yarısı kadar kaydırılır. `paint_spacing_m` varsayılan olarak bu parkurdaki iki boya merkezi arasındaki 3,76 m mesafedir. Yol genişliği değişirse tahmin yanlı olabilir.
+
+`/robotaksi/serit/kaynak` her kare için `cift_cizgi`, `tek_cizgi_tahmini` veya `yok` yayımlar. Yeşil noktalar çift çizgiden ölçümü, mor noktalar tek çizgiden tahmini gösterir. `kapsama` yalnızca çift çizgi bulunan kesitlerin oranını verir. [Viraj karesi](robotaxi_sim/test/goruntuler/viraj_tek_cizgi.png)
+
+### Canlı kamera ile sürüş
+
+Parkur başlangıç konumunda ve algılayıcı çalışırken ayrı terminalde `ros2 run robotaxi_sim kamera_surusu` komutunu verin. Aynı anda yalnız bir sürüş düğümü çalıştırın. Bu düğüm yalnızca `/robotaksi/serit/merkez` noktalarından dönüş komutu hesaplar. Hız 0,55 m/s'dir. En az iki nokta içeren bir mesajın son alınışından 0,45 saniye sonra yeni hedef gelmezse sıfır komut verir. Ctrl+C ile sürüşü durdurabilirsiniz. Duruş çizgisi algılama bu deneyin kapsamı dışındadır.
+
+8 m yarıçaplı sol virajda canlı kamera sürüşü çıkış düzlüğünün ilk 5 metresini tamamladı. En büyük arka aks sapması 23,8 cm ölçüldü. Bitiş komutunu bağımsız test gözlemcisi verdi.
