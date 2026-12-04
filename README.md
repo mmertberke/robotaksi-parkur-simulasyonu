@@ -80,3 +80,29 @@ Aynı düz yolda koşul başına 12 karede araç ortadayken boyalı zeminde 28 k
 Parkur başlangıç konumunda ve algılayıcı çalışırken ayrı terminalde `ros2 run robotaxi_sim kamera_surusu` komutunu verin. Aynı anda yalnız bir sürüş düğümü çalıştırın. Bu düğüm yalnızca `/robotaksi/serit/merkez` noktalarından dönüş komutu hesaplar. Hız 0,55 m/s'dir. En az iki nokta içeren bir mesajın son alınışından 0,45 saniye sonra yeni hedef gelmezse sıfır komut verir. Ctrl+C ile sürüşü durdurabilirsiniz. Duruş çizgisi algılama bu deneyin kapsamı dışındadır.
 
 8 m yarıçaplı sol virajda canlı kamera sürüşü çıkış düzlüğünün ilk 5 metresini tamamladı. En büyük arka aks sapması 23,8 cm ölçüldü. Bitiş komutunu bağımsız test gözlemcisi verdi.
+
+### Viraj yarıçapını değiştirerek deneme
+
+Depo kökünden örnek olarak 6 m yarıçaplı bir dünya üretebilir ve normal başlatıcıyla açabilirsiniz. Bunun için yukarıdaki derleme ve ortam adımlarını tamamlayın.
+
+```bash
+python3 robotaxi_sim/tools/parkur.py --radius 6 --output /tmp/robotaksi-6m.sdf
+ros2 launch robotaxi_sim test_alani.launch.py world:=/tmp/robotaksi-6m.sdf
+```
+
+Sonra ikinci terminalde `ros2 run robotaxi_sim kamera_surusu` çalıştırılır. Bu deney için değişen tek geometri viraj ve ona bağlanan çıkış bölümünün konumudur. Hız, kamera ve kontrolcü ayarları aynıdır. Önceden tanımlı 8 m rotayı kullanan `parkur_surusu` örneği varsayılan dünya içindir.
+
+Sağ viraj üretmek için üretece `--turn right` ekleyin. Açık dünyada sürüşü başlatıp çıkış düzlüğünün beşinci metresinde durduran ölçüm komutu aşağıdadır. Yarıçap ve yönü açık dünyanın değerleriyle eşleştirin. Bu komut kontrolcüyü kendisi başlatır.
+
+```bash
+python3 robotaxi_sim/test/kamera_viraj.py --radius 6 --turn left
+```
+
+| Canlı kamera sürüşü | Çıkış düzlüğünde 5 m | En büyük arka aks sapması |
+|---|---|---:|
+| Sol, 6 m | Tamamlandı | 31,7 cm |
+| Sol, 8 m | Tamamlandı | 23,8 cm |
+| Sol, 12 m | Tamamlandı | 13,2 cm |
+| Sağ, 8 m | Tamamlandı | 23,6 cm |
+
+Her satır bir Fortress koşusudur. Kamera sürüşü 0,55 m/s ile aynı ayarlarda çalıştı. Ölçüm gözlemcisi Gazebo konumunu kullandı. Parkurun boya aralığı 3,76 m olarak korundu.
