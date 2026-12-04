@@ -1,0 +1,17 @@
+from pathlib import Path
+
+from launch import LaunchDescription
+from launch.actions import ExecuteProcess
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    world = Path(__file__).resolve().parents[1] / 'worlds' / 'test_alani.sdf'
+    return LaunchDescription([
+        ExecuteProcess(cmd=['ign', 'gazebo', '-r', str(world)], output='screen'),
+        Node(package='ros_gz_bridge', executable='parameter_bridge', arguments=[
+            '/model/robotaksi/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
+            '/robotaksi/ground_truth@nav_msgs/msg/Odometry[ignition.msgs.Odometry',
+            '/world/test_alani/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock',
+        ], remappings=[('/world/test_alani/clock', '/clock')]),
+    ])

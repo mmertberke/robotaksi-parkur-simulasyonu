@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Pure Pursuit ile bilinen parkurda Gazebo konumunu kullanarak sür."""
+from collections import deque
+import math
+import time
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+
+RADIUS = 8.0
+ARC_END = 18 + RADIUS * math.pi / 2
+LOOKAHEAD = 2.0
+REAR = -0.957138
+FRONT = -0.151427 + 2.01142 / 2
+STOP_EDGE = 22 - 0.35 / 2
+
+
+def center(s):
+    if s <= 18:
+        return s, 0.0
+    if s >= ARC_END:
+        return 26.0, 8 + s - ARC_END
+    angle = (s - 18) / RADIUS
+    return 18 + RADIUS * math.sin(angle), 8 - RADIUS * math.cos(angle)
+
+
+def progress(x, y):
+    if x <= 18:
+        return x
+    if y >= 8:
+        return ARC_END + y - 8
+    return 18 + RADIUS * math.atan2(x - 18, 8 - y)
+
+
+def main():
+    rclpy.init()
+    node = rclpy.create_node('parkur_surusu')
+    pub = node.create_publisher(Twist, '/model/robotaksi/cmd_vel', 10)
+    latest = deque(maxlen=1)
+    node.create_subscription(Odometry, '/robotaksi/ground_truth',
+                             latest.append, 1)
+    peak = 0.0
+    peak_at = 0.0
+    stopped_since = None
+    start = None
+    previous = -1.0
+    deadline = time.monotonic() + 120
+    last_update = time.monotonic()
+    try:
+        while time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            if time.monotonic() - last_update > (3 if start is not None else 12):
+                raise RuntimeError('Güncel simülasyon konumu alınamadı.')
+            if not latest:
+                continue
+            msg = latest.pop()
+            stamp = msg.header.stamp
+            now = stamp.sec + 1e-9 * stamp.nanosec
+            if now <= previous:
+                continue
+            previous = now
+            last_update = time.monotonic()
+            pose = msg.pose.pose
+            q = pose.orientation
+            yaw = math.atan2(2*(q.w*q.z + q.x*q.y), 1-2*(q.y*q.y + q.z*q.z))
+            c, s = math.cos(yaw), math.sin(yaw)
+            x, y = pose.position.x + REAR*c, pose.position.y + REAR*s
+            if start is None:
+                if math.hypot(pose.position.x, pose.position.y) > 1 or abs(yaw) > 0.2:
+                    raise RuntimeError('Aracı başlangıç konumuna getir.')
+                start = now
+            distance = progress(x, y)
+            cx, cy = center(distance)
+            deviation = math.hypot(x-cx, y-cy)
+            if deviation > peak:
+                peak, peak_at = deviation, distance
+            tx, ty = center(distance + LOOKAHEAD)
+            dx, dy = tx-x, ty-y
+            gap = STOP_EDGE - (pose.position.y + FRONT*s + 0.5*abs(c))
+            speed = 0.7
+            if distance >= ARC_END:
+                speed = min(speed, max(0.0, 0.9*(gap-0.05)))
+                if gap <= 0.07:
+                    speed = 0.0
+            cmd = Twist()
+            cmd.linear.x = speed
+            cmd.angular.z = speed * 2*(-s*dx + c*dy) / max(0.01, dx*dx + dy*dy)
+            pub.publish(cmd)
+            if speed == 0 and abs(msg.twist.twist.linear.x) < 0.015:
+                if stopped_since is None:
+                    stopped_since = now
+                if now - stopped_since >= 1:
+                    print(f'Süre {now-start:.2f} s | en büyük arka aks sapması {peak:.3f} m (yol {peak_at:.2f} m) | tampon-çizgi {gap:.3f} m')
+                    return 0 if peak <= 0.25 and 0 <= gap <= 0.15 else 1
+            else:
+                stopped_since = None
+        raise RuntimeError('Sürüş zaman sınırını aştı.')
+    finally:
+        pub.publish(Twist())
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
