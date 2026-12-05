@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Planar dead reckoning from wheel displacement and body yaw rate."""
+from collections import deque
+import math
+
+import rclpy
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Imu
+
+REAR_AXLE_OFFSET = 0.957138
+
+
+def seconds(stamp):
+    return stamp.sec + stamp.nanosec * 1e-9
+
+
+class Localizer(Node):
+    def __init__(self):
+        super().__init__('lokalizasyon')
+        self.publisher = self.create_publisher(Odometry, '/robotaksi/lokalizasyon/odom', 5)
+        self.rates = deque(maxlen=150)
+        self.previous = None
+        self.rear_x = -REAR_AXLE_OFFSET
+        self.rear_y = 0.0
+        self.yaw = 0.0
+        self.create_subscription(Imu, '/robotaksi/imu', self.imu, qos_profile_sensor_data)
+        self.create_subscription(Odometry, '/model/robotaksi/odometry', self.wheel, 5)
+
+    def imu(self, msg):
+        t = seconds(msg.header.stamp)
+        rate = msg.angular_velocity.z
+        if math.isfinite(rate) and (not self.rates or t > self.rates[-1][0]):
+            self.rates.append((t, rate))
+
+    def wheel(self, msg):
+        t = seconds(msg.header.stamp)
+        pose = msg.pose.pose.position
+        if not self.rates:
+            return
+        if self.previous is None:
+            self.previous = (t, pose.x, pose.y)
+            return
+        start, x, y = self.previous
+        if t <= start:
+            return
+        samples = [(stamp, rate) for stamp, rate in self.rates if start < stamp <= t]
+        preceding = next(((stamp, rate) for stamp, rate in reversed(self.rates) if stamp <= start), None)
+        if preceding is None or t-start > 0.15 or start-preceding[0] > 0.06:
+            self.previous = (t, pose.x, pose.y)
+            return
+        stamp, rate = start, preceding[1]
+        delta = 0.0
+        for next_stamp, next_rate in samples:
+            delta += (rate + next_rate) * 0.5 * (next_stamp - stamp)
+            stamp, rate = next_stamp, next_rate
+        if t-stamp > 0.06:
+            self.previous = (t, pose.x, pose.y)
+            return
+        delta += rate*(t-stamp)
+        speed = msg.twist.twist.linear.x
+        distance = math.copysign(math.hypot(pose.x-x, pose.y-y), speed)
+        self.previous = (t, pose.x, pose.y)
+        self.rear_x += distance*math.cos(self.yaw + delta/2)
+        self.rear_y += distance*math.sin(self.yaw + delta/2)
+        self.yaw += delta
+        out = Odometry()
+        out.header.stamp = msg.header.stamp
+        out.header.frame_id = 'robotaksi/local_odom'
+        out.child_frame_id = 'robotaksi/base_footprint'
+        out.pose.pose.position.x = self.rear_x + REAR_AXLE_OFFSET*math.cos(self.yaw)
+        out.pose.pose.position.y = self.rear_y + REAR_AXLE_OFFSET*math.sin(self.yaw)
+        out.pose.pose.orientation.z = math.sin(self.yaw/2)
+        out.pose.pose.orientation.w = math.cos(self.yaw/2)
+        out.twist.twist.linear.x = speed
+        out.twist.twist.angular.z = rate
+        self.publisher.publish(out)
+
+
+def main():
+    rclpy.init()
+    node = Localizer()
+    try:
+        rclpy.spin(node)
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

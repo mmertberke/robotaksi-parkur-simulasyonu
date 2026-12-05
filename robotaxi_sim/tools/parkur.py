@@ -52,13 +52,33 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser()
     cli.add_argument("--turn", choices=("left", "right"), default="left")
     cli.add_argument("--radius", type=float, default=RADIUS)
+    cli.add_argument("--gyro-mean", type=float, default=0.0, help="Yaw rate offset (rad/s)")
+    cli.add_argument("--gyro-stddev", type=float, default=0.0, help="Yaw rate noise (rad/s)")
     cli.add_argument("--output", type=Path, default=path)
     args = cli.parse_args()
     if not math.isfinite(args.radius) or args.radius <= WIDTH/2:
         cli.error("Viraj yarıçapı yolun yarı genişliğinden büyük olmalı.")
+    if not math.isfinite(args.gyro_mean) or not math.isfinite(args.gyro_stddev) or args.gyro_stddev < 0:
+        cli.error("Geçersiz jiroskop parametreleri.")
     parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
     tree = ET.parse(path, parser=parser)
     world = tree.find('world')
+    if args.gyro_mean or args.gyro_stddev:
+        sensor = world.find(".//sensor[@name='govde_imu']")
+        imu = sensor.find('imu')
+        if imu is None:
+            imu = ET.SubElement(sensor, 'imu')
+        for name in ('angular_velocity', 'z', 'noise'):
+            child = imu.find(name)
+            if child is None:
+                child = ET.SubElement(imu, name)
+            imu = child
+        imu.set('type', 'gaussian')
+        for name, value in [('mean', args.gyro_mean), ('stddev', args.gyro_stddev)]:
+            child = imu.find(name)
+            if child is None:
+                child = ET.SubElement(imu, name)
+            child.text = str(value)
     previous = world.find("model[@name='yer_parkuru']")
     if previous is not None:
         world.remove(previous)

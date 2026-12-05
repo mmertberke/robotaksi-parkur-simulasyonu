@@ -124,3 +124,62 @@ Algılayıcı görüntüde yol boyunca uzanan 21 örnekleme hattında enine parl
 | Çizgi kaldırıldı, araç çıkış düzlüğünden başlatıldı | Önceki çizgi konumunu 0,55 m/s ile geçti. Duruşa yaklaşma kararı oluşmadı. |
 
 Bu koşularda kontrolcü Gazebo'nun gerçek konumuna abone olmadı. Gerçek konumu ayrı gözlemci sonucun ölçülmesinde kullandı. Duruş mesafeleri boylamasına tampon izdüşümü yaklaşımıyla verilmiştir.
+
+### Yerel konum kestirimi
+
+`lokalizasyon` düğümü başlangıç pozunu (0, 0, 0) kabul eder. Arka aksın aldığı yolu Ackermann tekerlek odometrisinden, yön değişimini gövde jiroskobunun z ekseninden alır. Sonucu araç gövdesi referansında `/robotaksi/lokalizasyon/odom` konusuna yayımlar. Bu yerel ölü hesaplama örneği mutlak harita konumu ve kalibre edilmiş kovaryans sağlamaz. Sürüş kontrolcüsü bu kestirimden bağımsız çalışır.
+
+Standart parkurda ölçüm düğümünü **sürüşü başlatmadan önce** ayrı terminalde çalıştırın. Sonra kamera ile duruş modunu başlatın. Gözlemci eşleşen simülasyon zamanlarında konum ve yön hatasını hesaplar.
+
+```bash
+python3 robotaxi_sim/test/odometri_kiyas.py --ros-args -p tahmin:=/robotaksi/lokalizasyon/odom
+```
+
+Tekerlek odometrisini ayrıca ölçmek için başka terminalde aynı komutu `-p tahmin:=/model/robotaksi/odometry` ile çalıştırın. Gözlemci bu yolun başlangıca göre arka aks hareketini gövde merkezine taşır. Sapmalı IMU deney dünyasını aşağıdaki komutla üretebilirsiniz. Dünya başlatıcısına üretilen dosyayı `world:=/tmp/robotaksi-imu.sdf` ile verin.
+
+```bash
+python3 robotaxi_sim/tools/parkur.py --gyro-mean 0.0015 --gyro-stddev 0.01 --output /tmp/robotaksi-imu.sdf
+```
+
+### Modüler test alanı
+
+Ana halka; park ve manevra alanı, şehir içi kavşaklar ve tünelli yol takip bölümüne bağlanır. Dünya dosyası ile asfalt ve boya modelleri pakete dahildir. Normal derlemeden sonra ayrı dünyayı aşağıdaki komutla açabilirsiniz.
+
+```bash
+ros2 launch robotaxi_sim test_alani.launch.py world:="$(ros2 pkg prefix --share robotaxi_sim)/worlds/moduler_alan.sdf"
+```
+
+[Üstten yerleşim planı](robotaxi_sim/docs/moduler_alan.png). Aracı başka bir modülden başlatmak için kaynak dizinde örneğin `python3 robotaxi_sim/tools/moduler_alan.py --start paralel_park` çalıştırın. Üreteç Shapely 2.1+ ve GEOS 3.10+ kullanır. Yazdırılan dünya dosyasını başlatıcıya `world:=` ile verin. Tüm başlangıçlar `--help` çıktısında bulunur. Yol yüzeyinde ortak düz zemin fiziği, dönel kavşak adalarında ve tünel yapısında çarpışma geometrisi kullanılır.
+
+Ana halka iki yönlüdür. Toplam 7 m yol genişliği her yön için 3,5 m şeride ayrılır. Kesikli orta çizgi kavşak girişlerinde açılır. Araç ana halkada doğuya bakan sağ şeridin ortasında başlar.
+
+Doğu halkası 17 m uzatılmıştır. Kesikli ayırıcılar kavşak ağızları arasında tam parçalar halinde yerleştirilir. Dönel kavşaklarda iki şerit saat yönünün tersine akar; halkadaki oklar sağdan trafik yönünü gösterir. Dar geçit ortak kullanım için orta çizgisizdir. İz kaybı deneyi için ayrılan boşluk korunur.
+
+### Engelli kampüs ve doğu otoparkı
+
+Batıdaki 10 manevra cebine ek olarak doğuda iki girişli, iki sıra halinde 24 dik park cebi vardır. Dolu cep senaryosunda doğuda 9 araç ve 15 boş cep bulunur. Standart dünya boş park alanlarıyla açılır. Bütün engelleri görmek için başlatıcıya `world:="$(ros2 pkg prefix --share robotaxi_sim)/worlds/moduler_alan_tum_senaryolar.sdf"` verin.
+
+Üreteçte `--scenarios park_araci koniler yaya karsi_arac dolu_cepler tunel_isigi` seçeneklerinden istediklerinizi seçin. Park aracı doğu otoparkının güney girişinde yer alır. Yaya senaryosu bağımsızdır. Koniler doğu halkasında geçici bir koridor oluşturur. Tünel modülü üç yerel sıcak ışık kaynağı ekler.
+
+Yaya ve karşı araç komut verilene kadar bekler. Simülatörle aynı Gazebo Transport bölümünde `ign topic -t /senaryo/yaya/hiz -m ignition.msgs.Double -p 'data: 1'` komutu yayayı yürütür. Karşı aracın konusu `/senaryo/karsi_arac/hiz` şeklindedir. Hız m/s cinsindendir. Sıfır hareketi durdurur; negatif değer modeli başlangıca geri götürür. Hareket iki uçtan mekanik olarak sınırlıdır.
+
+### Geyik testi ve çukur yol
+
+`geyik_testi` kuzey düzlüğünde 24 koniyle üç adet 2,5 m genişliğinde koridor oluşturur. Doğu yönünde girişten sonra merkez 3,5 m sola kayar ve son koridorda başlangıç şeridine döner. Bu alan eğitim amaçlı çift şerit değişimi içindir; standart uygunluğu veya hız derecelendirmesi yapılmamıştır.
+
+`cukur_yol` güney düzlüğünde sağ, sol ve tekrar sağ tekerlek izine üç kademeli çukur ekler. Gazebo'da 5 cm yarıçaplı ölçüm küreleriyle tabanlar düz zemine göre 6, 10 ve 14 cm aşağıda doğrulandı. Aracın bu bölümlerdeki dinamik performansı ayrıca ölçülmelidir.
+
+İki alan da tüm senaryolar dünyasında hazırdır. Yalnızca bu ikisini açmak ve aracı geyik testi girişine almak için kaynak dizinde:
+```bash
+python3 robotaxi_sim/tools/moduler_alan.py --start geyik_testi --scenarios geyik_testi cukur_yol
+ros2 launch robotaxi_sim test_alani.launch.py world:="$PWD/robotaxi_sim/worlds/moduler_geyik_testi_cukur_yol_geyik_testi.sdf"
+```
+Çukur yolu başlangıcı için `--start cukur_yol` kullanın ve üretecin yazdırdığı dosyayı açın.
+
+Yaya geçidi levhasının ön yüzü E wndy’nin [Lüleburgaz-Yaya geçidi.JPG](https://commons.wikimedia.org/wiki/File:L%C3%BCleburgaz-Yaya_ge%C3%A7idi.JPG) fotoğrafından kırpılmış ve perspektifi düzeltilmiştir. Kaynak fotoğraf ve türetilen kaplama [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) lisanslıdır.
+
+### Yeşil ışıkta dolu kavşak ve otoparktan geri çıkış
+
+`trafik_isigi` doğu yönündeki kavşak yaklaşımına üç renkli sinyal ve hareketli bir çapraz trafik aracı ekler. `geri_cikis` doğu otoparkındaki bir aracı koridora geri çıkarır. İkisini de içeren yeni açılmış dünyada, başka bir sürüş düğümü çalışmıyorken `python3 robotaxi_sim/test/kampus_davranis.py` komutuyla deneyi başlatın. Test aracı başlangıç noktalarına yerleştirir ve hız komutunu kendisi verir.
+
+Bu deneyde ışık ve engel durumları Gazebo nesne konumlarından okunur. Kamera veya LiDAR algısı, yaklaşan bir nesnenin hız tahmini ve gerçek sürüş FSM’si ayrı doğrulama gerektirir.
